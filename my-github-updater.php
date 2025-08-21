@@ -13,9 +13,9 @@ class My_GitHub_Updater {
 
     private $plugin_file;
     private $plugin_slug;
-    private $github_user   = 'nooralam143';  // GitHub username
-    private $github_repo   = 'update-from-github'; // Repository name
-    private $github_branch = 'main'; // Or 'master'
+    private $github_user   = 'nooralam143';  
+    private $github_repo   = 'my-github-updater'; 
+    private $github_branch = 'main'; 
 
     public function __construct() {
         $this->plugin_file = __FILE__;
@@ -24,11 +24,14 @@ class My_GitHub_Updater {
         add_filter( 'pre_set_site_transient_update_plugins', [ $this, 'check_update' ] );
         add_filter( 'plugins_api', [ $this, 'plugin_info' ], 10, 3 );
         add_filter( 'upgrader_post_install', [ $this, 'after_install' ], 10, 3 );
+
+        // CRON setup
+        add_filter( 'cron_schedules', [ $this, 'add_cron_interval' ] );
+        add_action( 'my_github_updater_cron', [ $this, 'run_update_check' ] );
+        register_activation_hook( __FILE__, [ $this, 'activate_cron' ] );
+        register_deactivation_hook( __FILE__, [ $this, 'deactivate_cron' ] );
     }
 
-    /**
-     * Check GitHub for update
-     */
     public function check_update( $transient ) {
         if ( empty( $transient->checked ) ) return $transient;
 
@@ -42,7 +45,6 @@ class My_GitHub_Updater {
 
         $remote_code = wp_remote_retrieve_body( $remote );
 
-        // Parse "Version:" header
         if ( preg_match( '/Version:\s*(.*)/i', $remote_code, $matches ) ) {
             $remote_version = trim( $matches[1] );
             $plugin_data = get_plugin_data( $this->plugin_file );
@@ -62,15 +64,10 @@ class My_GitHub_Updater {
         return $transient;
     }
 
-    /**
-     * Show plugin info popup (when clicking "View details")
-     */
     public function plugin_info( $res, $action, $args ) {
-        if ( $action !== 'plugin_information' || $args->slug !== $this->plugin_slug ) {
-            return $res;
-        }
+        if ( $action !== 'plugin_information' || $args->slug !== $this->plugin_slug ) return $res;
 
-        $res = (object)[
+        return (object)[
             'name'          => 'My GitHub Updater',
             'slug'          => $this->plugin_slug,
             'version'       => '1.0.0',
@@ -81,25 +78,42 @@ class My_GitHub_Updater {
                 'description' => 'This is an example plugin that updates from GitHub.',
             ],
         ];
-        return $res;
     }
 
-    /**
-     * After install → move folder correctly
-     */
     public function after_install( $response, $hook_extra, $result ) {
         global $wp_filesystem;
-
         $install_dir = plugin_dir_path( $this->plugin_file );
         $source_dir  = trailingslashit( $result['destination']);
 
-        // GitHub zip adds "-main" or "-master", fix that
         if ( strpos( $source_dir, $this->github_repo . '-' ) !== false ) {
             $wp_filesystem->move( $source_dir, $install_dir );
             $result['destination'] = $install_dir;
         }
-
         return $result;
+    }
+
+    /** 🔹 CRON every minute **/
+    public function add_cron_interval( $schedules ) {
+        $schedules['every_minute'] = [
+            'interval' => 60,
+            'display'  => __( 'Every Minute' )
+        ];
+        return $schedules;
+    }
+
+    public function run_update_check() {
+        wp_clean_plugins_cache( true );
+        wp_update_plugins(); // force check now
+    }
+
+    public function activate_cron() {
+        if ( ! wp_next_scheduled( 'my_github_updater_cron' ) ) {
+            wp_schedule_event( time(), 'every_minute', 'my_github_updater_cron' );
+        }
+    }
+
+    public function deactivate_cron() {
+        wp_clear_scheduled_hook( 'my_github_updater_cron' );
     }
 }
 

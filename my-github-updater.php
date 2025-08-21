@@ -2,7 +2,7 @@
 /**
  * Plugin Name: My GitHub Updater
  * Description: Example plugin that updates itself from a GitHub repository.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Noor Alam
  * License: GPL2
  */
